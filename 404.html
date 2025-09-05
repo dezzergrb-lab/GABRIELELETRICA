@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+    <title>Agendamento serviços Elétricos - Gabriel</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+  </head>
+  <body class="bg-slate-900 text-slate-50">
+    <div id="root"></div>
+    <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script type="text/babel">
+      const { useEffect, useMemo, useState } = React;
+      const CONFIG = { SITE_URL:"https://gabriel-bento-eletricista-4681ef.netlify.app/", STORE_URL:"https://gabrielbentoeletricista.com.br/loja", WHATSAPP_NUMBER:"5534996505588", ADMIN_PASSWORD_SHA256:"1428d9f71b7d4e3cfc9de47302549ed7f199d61d795660551f29f93ed6393c6d" };
+      const STORAGE_KEY="gbe_agendamentos_v2", STORAGE_IMG_KEY="gbe_service_images_v1", PRO_AVATAR_KEY="gbe_pro_avatar_v1", ADMIN_FLAG="gbe_is_admin_v1";
+      const DEFAULT_AVATAR_URL = (()=>{ const svg=`<svg xmlns='http://www.w3.org/2000/svg' width='128' height='128'><rect width='100%' height='100%' fill='rgb(16,185,129)'/><text x='50%' y='54%' dominant-baseline='middle' text-anchor='middle' fill='rgb(15,23,42)' font-size='72' font-family='Inter, Arial, Helvetica, sans-serif'>G</text></svg>`; return 'data:image/svg+xml;utf8,'+encodeURIComponent(svg) })();
+      const INITIAL_PROS=[{id:"gabriel",name:"Gabriel Bento"}], SERVICE_OPTIONS=["Instalação de luminárias","Tomadas e interruptores","Instalação de chuveiro","Disjuntores/Quadro de energia","Pontos de iluminação","Outros"], SLOT_TIMES=["08:00","10:00","12:00","14:00","16:00","18:00"];
+      function startOfMonth(d){const x=new Date(d.getFullYear(),d.getMonth(),1);x.setHours(0,0,0,0);return x} function endOfMonth(d){const x=new Date(d.getFullYear(),d.getMonth()+1,0);x.setHours(23,59,59,999);return x}
+      function toISODate(d){const y=d.getFullYear();const m=String(d.getMonth()+1).padStart(2,"0");const day=String(d.getDate()).padStart(2,"0");return `${y}-${m}-${day}`} function todayISO(){return toISODate(new Date())} function isBeforeToday(i){return i<todayISO()} function formatBRDate(i){const [y,m,d]=i.split("-");return `${d}/${m}/${y}`}
+      function buildWhatsAppURL(lines){const text=(lines||[]).filter(Boolean).join("\n");return `https://wa.me/${CONFIG.WHATSAPP_NUMBER}?text=${encodeURIComponent(text)}`} function parseLocalDateTime(isoDate,hhmm){const [y,m,d]=isoDate.split("-").map(Number);const [hh,mm]=hhmm.split(":").map(Number);return new Date(y,m-1,d,hh,mm,0,0)}
+      async function sha256Hex(s){const enc=new TextEncoder().encode(s);const buf=await crypto.subtle.digest('SHA-256',enc);return Array.from(new Uint8Array(buf)).map(b=>b.toString(16).padStart(2,'0')).join('')}
+      function App(){
+        const [appointments,setAppointments]=useState([]),[professionals]=useState(INITIAL_PROS),[serviceImgs,setServiceImgs]=useState({}),[proAvatar,setProAvatar]=useState(""),[calRef,setCalRef]=useState(startOfMonth(new Date())),[selectedDateISO,setSelectedDateISO]=useState(""),[step,setStep]=useState(1),[selectedPro,setSelectedPro]=useState(INITIAL_PROS[0].id),[selectedTime,setSelectedTime]=useState(""),[name,setName]=useState(""),[phone,setPhone]=useState(""),[address,setAddress]=useState(""),[services,setServices]=useState([]),[finished,setFinished]=useState(false),[confirmURL,setConfirmURL]=useState(""),[selectedPromo,setSelectedPromo]=useState("combo499"),[isAdmin,setIsAdmin]=useState(localStorage.getItem(ADMIN_FLAG)==="1"),[showLogin,setShowLogin]=useState(false),[pwd,setPwd]=useState("");
+        useEffect(()=>{try{setAppointments(JSON.parse(localStorage.getItem(STORAGE_KEY)||"[]"))}catch{} try{setServiceImgs(JSON.parse(localStorage.getItem(STORAGE_IMG_KEY)||"{}"))}catch{} try{setProAvatar(localStorage.getItem(PRO_AVATAR_KEY)||DEFAULT_AVATAR_URL)}catch{setProAvatar(DEFAULT_AVATAR_URL)}},[]);
+        useEffect(()=>{localStorage.setItem(STORAGE_KEY,JSON.stringify(appointments))},[appointments]); useEffect(()=>{localStorage.setItem(STORAGE_IMG_KEY,JSON.stringify(serviceImgs))},[serviceImgs]); useEffect(()=>{if(proAvatar) localStorage.setItem(PRO_AVATAR_KEY,proAvatar)},[proAvatar]);
+        const monthLabel=useMemo(()=>calRef.toLocaleDateString("pt-BR",{month:"long",year:"numeric"}),[calRef]); const weeks=useMemo(()=>{const start=startOfMonth(calRef), end=endOfMonth(calRef); const startWeekday=(start.getDay()+6)%7, totalDays=end.getDate(); const days=[]; for(let i=0;i<startWeekday;i++) days.push(null); for(let d=1;d<=totalDays;d++){const dateObj=new Date(calRef.getFullYear(),calRef.getMonth(),d); days.push({d,iso:toISODate(dateObj)})} while(days.length%7!==0) days.push(null); const chunks=[]; for(let i=0;i<days.length;i+=7) chunks.push(days.slice(i,i+7)); return chunks},[calRef]);
+        function prevMonth(){setCalRef(startOfMonth(new Date(calRef.getFullYear(),calRef.getMonth()-1,1)))} function nextMonth(){setCalRef(startOfMonth(new Date(calRef.getFullYear(),calRef.getMonth()+1,1)))}
+        const takenForDayByPro=useMemo(()=> new Set(appointments.filter(a=>a.date===selectedDateISO && a.professional===selectedPro && a.status!=="cancelado").map(a=>a.time)),[appointments,selectedDateISO,selectedPro]); const availableSlots=useMemo(()=>SLOT_TIMES.map(t=>({t,disabled:takenForDayByPro.has(t)})),[takenForDayByPro]);
+        function toggleService(opt){setServices(prev=>prev.includes(opt)?prev.filter(x=>x!==opt):[...prev,opt])}
+        function submitBooking(){ if(!selectedDateISO) return alert("Escolha um dia no calendário."); if(!selectedPro) return alert("Escolha um profissional."); if(!selectedTime) return alert("Escolha um horário."); if(!name||!phone) return alert("Informe nome e telefone."); const booking={id:(crypto.randomUUID?crypto.randomUUID():"id_"+Date.now()),createdAt:new Date().toISOString(),professional:selectedPro,date:selectedDateISO,time:selectedTime,name,phone,address,services,status:"pendente"}; setAppointments(prev=>[...prev,booking]); const proName=(professionals.find(p=>p.id===selectedPro)||{}).name||selectedPro; const lines=["Olá, Gabriel! Fiz um agendamento pelo site:",`Data/Hora: ${formatBRDate(selectedDateISO)} às ${selectedTime}`,`Profissional: ${proName}`,`Cliente: ${name} (${phone})`,address?`Endereço: ${address}`:null,services.length?`Serviços: ${services.join(", ")}`:null].filter(Boolean); setConfirmURL(buildWhatsAppURL(lines)); setFinished(true) }
+        function resetFlow(){ setFinished(false); setStep(1); setSelectedDateISO(""); setSelectedPro(INITIAL_PROS[0].id); setSelectedTime(""); setName(""); setPhone(""); setAddress(""); setServices([]) }
+        function updateStatus(id,status){ setAppointments(prev=>prev.map(a=>a.id===id?{...a,status}:a)) }
+        function canCancel(a){ const dt=parseLocalDateTime(a.date,a.time); return (dt.getTime()-Date.now())>=60*60*1000 }
+        function cancelBooking(a){ if(!canCancel(a)) return alert("Cancelamento permitido até 1 hora antes do horário."); if(!confirm("Confirmar cancelamento deste agendamento?")) return; updateStatus(a.id,"cancelado"); const lines=[`Olá, Gabriel! Quero cancelar meu agendamento:\n${formatBRDate(a.date)} às ${a.time} (${a.services?.join(", ")||"sem serviços"}).`,`Cliente: ${a.name} (${a.phone})`]; window.open(buildWhatsAppURL(lines),"_blank") }
+        async function doLogin(e){ e.preventDefault(); const hex=await sha256Hex(pwd); if(hex===CONFIG.ADMIN_PASSWORD_SHA256){ localStorage.setItem(ADMIN_FLAG,"1"); setIsAdmin(true); setShowLogin(false); setPwd("") } else alert("Senha incorreta.") }
+        function doLogout(){ localStorage.removeItem(ADMIN_FLAG); setIsAdmin(false) }
+        return (<div className="min-h-screen">
+          <header className="p-6 bg-slate-800 border-b border-slate-700 flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <img src={proAvatar||DEFAULT_AVATAR_URL} alt="Gabriel avatar" className="w-10 h-10 rounded-full object-cover object-center ring-2 ring-emerald-400/40"/>
+              <div><h1 className="text-xl sm:text-2xl font-bold">Agendamento serviços Elétricos - Gabriel</h1><div className="text-xs text-slate-300">Gabriel Bento — Eletricista • CNPJ 43.486.207/0001-20</div></div>
+            </div>
+            <div className="flex items-center gap-2">
+              <a href={CONFIG.SITE_URL} target="_blank" rel="noreferrer" className="text-xs bg-white/10 hover:bg-white/20 px-3 py-1.5 rounded-lg">Link do site</a>
+              <button onClick={()=>setShowLogin(true)} className="text-xs bg-white/10 hover:bg-white/20 px-3 py-1.5 rounded-lg">Admin</button>
+              {isAdmin && <button onClick={doLogout} className="text-xs bg-white/10 hover:bg-white/20 px-3 py-1.5 rounded-lg">Sair</button>}
+              <label className="inline-flex items-center gap-1 text-xs bg-white/10 hover:bg-white/20 px-2.5 py-1.5 rounded-lg cursor-pointer">
+                <input type="file" accept="image/*" className="hidden" onChange={(e)=>{const f=e.target.files?.[0]; if(!f) return; const r=new FileReader(); r.onload=()=>setProAvatar(r.result.toString()); r.readAsDataURL(f);}}/>
+                Trocar foto
+              </label>
+            </div>
+          </header>
+          <main className="max-w-6xl mx-auto p-6 grid lg:grid-cols-3 gap-8">
+            <section className="lg:col-span-2 space-y-6">
+              <h2 className="text-xl font-semibold">Agende seu atendimento</h2>
+              {step===1 && (<div className="rounded-2xl border border-slate-700 bg-slate-800 p-4">
+                <div className="flex items-center justify-between mb-3">
+                  <button onClick={prevMonth} className="p-2 rounded-lg hover:bg-slate-700">◀</button>
+                  <div className="font-semibold">{monthLabel}</div>
+                  <button onClick={nextMonth} className="p-2 rounded-lg hover:bg-slate-700">▶</button>
+                </div>
+                <div className="grid grid-cols-7 text-center text-xs text-slate-300 mb-1">{['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'].map(d=><div key={d} className="py-1">{d}</div>)}</div>
+                <div className="grid grid-cols-7 gap-1">{weeks.map((row,i)=>(<React.Fragment key={i}>{row.map((cell,j)=>{ if(!cell) return <div key={`${i}-${j}`} className="h-10"/>; const disabled=isBeforeToday(cell.iso); const selected=selectedDateISO===cell.iso; return (<button key={cell.iso} disabled={disabled} onClick={()=>{setSelectedDateISO(cell.iso); setStep(2);}} className={`h-10 rounded-xl border text-sm ${selected?'bg-emerald-500 text-slate-900 border-emerald-400':'bg-slate-900/40 text-slate-100 border-slate-700 hover:border-slate-500'} ${disabled?'opacity-30 cursor-not-allowed':''}`}>{cell.d}</button>)})}</React.Fragment>))}</div>
+              </div>)}
+              {step===2 && (<div className="rounded-2xl border border-slate-700 bg-slate-800 p-4 space-y-4">
+                <div className="text-sm text-slate-300">Dia escolhido: <span className="font-semibold">{formatBRDate(selectedDateISO)}</span></div>
+                <div className="grid sm:grid-cols-2 gap-3">{professionals.map(p=>(<button key={p.id} className={`p-4 rounded-xl border text-left ${selectedPro===p.id?'border-emerald-400 bg-emerald-500/10':'border-slate-700 hover:border-slate-500'}`} onClick={()=>setSelectedPro(p.id)}><div className="flex items-center gap-3"><img src={proAvatar||DEFAULT_AVATAR_URL} className="w-10 h-10 rounded-full object-cover ring-1 ring-emerald-400/30"/><div><div className="font-semibold">{p.name}</div><div className="text-xs text-slate-400">Eletricista residencial</div></div></div></button>))}</div>
+                <div className="flex justify-between pt-2"><button onClick={()=>setStep(1)} className="text-slate-300 hover:text-white">← Voltar</button><button onClick={()=>setStep(3)} className="px-4 py-2 bg-emerald-500 text-slate-900 rounded-xl font-semibold">Continuar</button></div>
+              </div>)}
+              {step===3 && (<div className="rounded-2xl border border-slate-700 bg-slate-800 p-4 space-y-4">
+                <div className="text-sm text-slate-300">Profissional: <span className="font-semibold">{(professionals.find(p=>p.id===selectedPro)||{}).name}</span> • Dia: <span className="font-semibold">{formatBRDate(selectedDateISO)}</span></div>
+                <div className="grid grid-cols-2 md:grid-cols-3 gap-2">{availableSlots.map(({t,disabled})=>(<button key={t} disabled={disabled} className={`px-4 py-3 rounded-xl border text-sm ${selectedTime===t?'border-emerald-400 bg-emerald-500/10':'border-slate-700 hover:border-slate-500'} ${disabled?'opacity-30 cursor-not-allowed':''}`} onClick={()=>setSelectedTime(t)}>🕒 {t}</button>))}</div>
+                <div className="flex justify-between pt-2"><button onClick={()=>setStep(2)} className="text-slate-300 hover:text-white">← Voltar</button><button onClick={()=> selectedTime? setStep(4) : alert('Escolha um horário.')} className="px-4 py-2 bg-emerald-500 text-slate-900 rounded-xl font-semibold">Continuar</button></div>
+              </div>)}
+              {step===4 && (<div className="rounded-2xl border border-slate-700 bg-slate-800 p-4 space-y-5">
+                <div className="grid md:grid-cols-2 gap-4"><div><label className="block text-sm mb-1">Nome*</label><input value={name} onChange={e=>setName(e.target.value)} className="w-full rounded-xl bg-slate-900/60 border border-slate-700 px-4 py-3 outline-none focus:ring-2 focus:ring-emerald-400" placeholder="Seu nome"/></div><div><label className="block text-sm mb-1">WhatsApp*</label><input value={phone} onChange={e=>setPhone(e.target.value)} className="w-full rounded-xl bg-slate-900/60 border border-slate-700 px-4 py-3 outline-none focus:ring-2 focus:ring-emerald-400" placeholder="(34) 9 9650-5588"/></div></div>
+                <div><label className="block text-sm mb-1">Endereço</label><input value={address} onChange={e=>setAddress(e.target.value)} className="w-full rounded-xl bg-slate-900/60 border border-slate-700 px-4 py-3 outline-none focus:ring-2 focus:ring-emerald-400" placeholder="Rua, número, bairro"/></div>
+                <div><div className="text-sm mb-2">Serviços desejados</div>
+                  <div className="grid sm:grid-cols-2 gap-2">{["Instalação de luminárias","Tomadas e interruptores","Instalação de chuveiro","Disjuntores/Quadro de energia","Pontos de iluminação","Outros"].map(opt=>(<label key={opt} className={`flex items-center gap-3 rounded-xl border px-3 py-2 cursor-pointer ${services.includes(opt)?'border-emerald-400 bg-emerald-500/10':'border-slate-700 hover:border-slate-500'}`}><input type="checkbox" checked={services.includes(opt)} onChange={()=> setServices(prev=> prev.includes(opt)? prev.filter(x=>x!==opt) : [...prev,opt]) }/><div className="w-10 h-10 rounded bg-slate-700/50 border border-slate-600 flex items-center justify-center text-[10px] text-slate-300">img</div><span className="text-sm">{opt}</span></label>))}</div>
+                </div>
+                <div className="flex justify-between pt-2"><button onClick={()=>setStep(3)} className="text-slate-300 hover:text-white">← Voltar</button><button onClick={()=>setStep(5)} className="px-4 py-2 bg-emerald-500 text-slate-900 rounded-xl font-semibold">Continuar</button></div>
+              </div>)}
+              {step===5 && !finished && (<div className="rounded-2xl border border-slate-700 bg-slate-800 p-4 space-y-5">
+                <h3 className="font-semibold">Confirme seus dados</h3>
+                <ul className="text-slate-300 text-sm space-y-1"><li><strong>Data:</strong> {formatBRDate(selectedDateISO)}</li><li><strong>Horário:</strong> {selectedTime}</li><li><strong>Profissional:</strong> {(professionals.find(p=>p.id===selectedPro)||{}).name}</li><li><strong>Cliente:</strong> {name} — {phone}</li>{address && <li><strong>Endereço:</strong> {address}</li>}{services.length>0 && <li><strong>Serviços:</strong> {services.join(", ")}</li>}</ul>
+                <div className="rounded-xl border border-emerald-400/30 bg-emerald-500/5 p-3">
+                  <div className="text-sm font-semibold mb-2">☑ Oferta de promoção</div>
+                  <div className="grid md:grid-cols-2 gap-3">
+                    <select value={selectedPromo} onChange={(e)=>setSelectedPromo(e.target.value)} className="rounded-xl bg-slate-900/60 border border-slate-700 px-3 py-2 text-sm"><option value="combo499">10 luminárias + 2 chuveiros — R$ 499,99 (6x no cartão)</option></select>
+                    <a href={`${CONFIG.STORE_URL}?offer=${encodeURIComponent(selectedPromo)}`} target="_blank" rel="noreferrer" className="flex items-center gap-3 rounded-xl border border-emerald-400/40 bg-emerald-500/10 hover:bg-emerald-500/20 px-3 py-2">
+                      <div className="w-12 h-12 rounded bg-slate-700/50 flex items-center justify-center text-[10px]">img</div>
+                      <div className="text-sm"><div className="font-semibold">Ir para a promoção</div><div className="text-slate-300">Abrir na loja e finalizar em 6x</div></div>
+                    </a>
+                  </div>
+                </div>
+                <div className="flex justify-between pt-2"><button onClick={()=>setStep(4)} className="text-slate-300 hover:text-white">← Voltar</button><button onClick={submitBooking} className="px-4 py-2 bg-emerald-500 text-slate-900 rounded-xl font-semibold">Concluir agendamento</button></div>
+              </div>)}
+              {finished && (<div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-6 space-y-4">
+                <h3 className="text-xl font-bold text-emerald-300">Agendamento confirmado!</h3>
+                <p className="text-slate-200 text-sm">Seu pedido foi salvo. Você pode:</p>
+                <div className="flex flex-wrap gap-3">
+                  <a href={confirmURL} target="_blank" rel="noreferrer" className="px-5 py-3 rounded-xl bg-emerald-500 text-slate-900 font-semibold">Enviar confirmação via WhatsApp</a>
+                  <a href={`${CONFIG.STORE_URL}?offer=${encodeURIComponent(selectedPromo)}`} target="_blank" rel="noreferrer" className="px-5 py-3 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold">Comprar na loja (promoção)</a>
+                  <button onClick={resetFlow} className="px-5 py-3 rounded-xl border border-slate-600 hover:border-slate-400">Novo agendamento</button>
+                </div>
+                <div className="text-xs text-slate-300/90 border-t border-emerald-400/30 pt-3"><strong>Cancelamento:</strong> é possível cancelar um agendamento até <strong>1 hora</strong> antes do horário marcado.</div>
+              </div>)}
+            </section>
+            <aside className="space-y-4">
+              <h3 className="text-lg font-semibold">Área do administrador</h3>
+              {!isAdmin ? (<div className="p-4 rounded-xl border border-slate-700 bg-slate-800"><p className="text-sm text-slate-300">Área restrita. Clique em <strong>Admin</strong> no topo para entrar.</p></div>) :
+                (appointments.length===0 ? (<p className="text-slate-400 text-sm">Nenhum agendamento registrado ainda.</p>) : (<div className="space-y-3">{appointments.slice().sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time)).map(a=>(<div key={a.id} className="p-4 rounded-xl border border-slate-700 bg-slate-800"><div className="flex items-center justify-between"><div className="text-sm text-slate-400">{new Date(a.createdAt).toLocaleString()}</div><span className="rounded-full px-2 py-[2px] text-[11px] font-semibold bg-yellow-200 text-yellow-900">{a.status||"pendente"}</span></div><div className="font-semibold">{a.name} <span className="text-slate-400 text-sm">• {a.phone}</span></div><div className="text-slate-300 text-sm">{formatBRDate(a.date)} às {a.time} — {(professionals.find(p=>p.id===a.professional)||{}).name || a.professional}</div>{a.address && <div className="text-slate-400 text-sm">{a.address}</div>}{a.services?.length>0 && <div className="text-slate-400 text-sm">{a.services.join(", ")}</div>}<div className="mt-3 flex flex-wrap gap-2"><button className="rounded-xl bg-white/10 hover:bg-white/20 px-3 py-2 text-sm" onClick={()=> setAppointments(prev=> prev.map(x=> x.id===a.id ? {...x, status: x.status==='confirmado' ? 'pendente':'confirmado'} : x))}>{a.status==='confirmado'?'Marcar como pendente':'Confirmar'}</button><button disabled={!canCancel(a)||a.status==='cancelado'} className={`rounded-xl px-3 py-2 text-sm border ${(!canCancel(a)||a.status==='cancelado')?'opacity-50 cursor-not-allowed border-slate-700':'border-red-300 hover:bg-red-500/10 text-red-200'}`} onClick={()=> cancelBooking(a)} title="Cancelar até 1h antes">Cancelar</button></div></div>))}</div>))}
+            </aside>
+          </main>
+          <footer className="p-6 bg-slate-800 border-t border-slate-700 text-center text-slate-400 text-sm">© 2025 Gabriel Bento Eletricista — CNPJ 43.486.207/0001-20</footer>
+          {showLogin && (<div className="fixed inset-0 bg-black/60 flex items-center justify-center p-4"><form onSubmit={doLogin} className="w-full max-w-sm bg-slate-800 border border-slate-700 rounded-2xl p-5 space-y-3"><h4 className="text-lg font-semibold">Entrar como administrador</h4><input type="password" value={pwd} onChange={e=>setPwd(e.target.value)} placeholder="Senha" className="w-full rounded-xl bg-slate-900/60 border border-slate-700 px-4 py-3 outline-none focus:ring-2 focus:ring-emerald-400"/><div className="text-xs text-slate-400">Dica: valor padrão é <code>gabriel2025!</code>. Altere o hash em <code>CONFIG.ADMIN_PASSWORD_SHA256</code>.</div><div className="flex justify-end gap-2 pt-2"><button type="button" onClick={()=> setShowLogin(false)} className="px-4 py-2 rounded-xl border border-slate-600">Cancelar</button><button type="submit" className="px-4 py-2 rounded-xl bg-emerald-500 text-slate-900 font-semibold">Entrar</button></div></form></div>)}
+        </div> )}
+      ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+    </script>
+  </body>
+</html>
